@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Connect an AI app · Study App</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #F7F6F2; --card: #FFFFFF; --text: #1F1E1B; --muted: #6B6862; --line: #E3E0D8;
+    --accent: #2F6F5E; --accent-text: #FFFFFF; --error: #A2402C;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151513; --card: #1F1E1B; --text: #EDEBE6; --muted: #A19E97; --line: #34322E;
+            --accent: #5FB39B; --accent-text: #0E1F1A; --error: #E08A75; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.45; }
+  main { max-width: 30rem; margin: 0 auto; padding: 2.5rem 1.25rem 3rem; }
+  h1 { font-size: 1.45rem; margin: 0 0 .35rem; }
+  p { margin: .4rem 0; }
+  .muted { color: var(--muted); font-size: .95rem; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 1.1rem 1.1rem 1.25rem; margin-top: 1.25rem; }
+  label { display: block; font-weight: 600; margin-bottom: .45rem; }
+  input { width: 100%; font: inherit; font-size: 1.35rem; letter-spacing: .18em; text-transform: uppercase;
+          padding: .65rem .8rem; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .row { display: flex; gap: .6rem; margin-top: 1rem; }
+  button { flex: 1; font: inherit; font-weight: 600; padding: .75rem 1rem; border-radius: 10px; border: 1px solid var(--line);
+           background: var(--card); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button:disabled { opacity: .55; cursor: default; }
+  .error { color: var(--error); margin-top: .8rem; }
+  ul { padding-left: 1.2rem; margin: .5rem 0; }
+  li { margin: .2rem 0; }
+  .app { font-size: 1.15rem; font-weight: 700; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Connect an AI app</h1>
+  <p class="muted">to your Study App library</p>
+
+  <section class="card" id="step-code">
+    <form id="code-form" autocomplete="off">
+      <label for="code">Code from the Study app</label>
+      <p class="muted">In the app: You → Connections → Connect an AI. The code works once, for 5 minutes.</p>
+      <input id="code" name="code" inputmode="text" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="ABCD-EFGH" required>
+      <div class="row"><button class="primary" type="submit" id="check">Continue</button></div>
+    </form>
+  </section>
+
+  <section class="card" id="step-confirm" hidden>
+    <p class="app" id="client-name">AI app</p>
+    <p class="muted" id="client-where"></p>
+    <p>wants to connect to your Study library. It will be able to:</p>
+    <ul>
+      <li>read your tracks, topics, ideas, sources and study results</li>
+      <li>only after you switch it to <b>Read + write</b> in the app: suggest new ideas (you review them before they're saved), change ideas (every change can be undone) and flag grades</li>
+    </ul>
+    <p class="muted">It can never delete anything. Disconnect any time in the app: You → Connections.</p>
+    <div class="row">
+      <button type="button" id="deny">Deny</button>
+      <button type="button" class="primary" id="allow">Allow</button>
+    </div>
+  </section>
+
+  <section class="card" id="step-done" hidden>
+    <p id="done-text">Done. Going back to the AI app…</p>
+  </section>
+
+  <p class="error" id="error" role="alert" hidden></p>
+</main>
+<script>
+  const ENDPOINT = "https://efjfkxgokuxvzmwwfhfx.supabase.co/functions/v1/connect";
+  const authorizationId = new URLSearchParams(location.search).get("authorization_id");
+  const $ = (id) => document.getElementById(id);
+  let code = "";
+
+  function showError(msg) { $("error").textContent = msg; $("error").hidden = !msg; }
+  function busy(on) { for (const b of document.querySelectorAll("button")) b.disabled = on; }
+
+  async function call(action) {
+    const res = await fetch(ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, authorization_id: authorizationId, code }),
+    });
+    let data = {};
+    try { data = await res.json(); } catch {}
+    if (!res.ok) throw new Error(data.message || "Something went wrong. Try again.");
+    return data;
+  }
+
+  function goBack(url, text) {
+    $("step-code").hidden = true; $("step-confirm").hidden = true; $("step-done").hidden = false;
+    $("done-text").textContent = text;
+    if (url) setTimeout(() => location.assign(url), 600);
+  }
+
+  if (!authorizationId) {
+    $("step-code").hidden = true;
+    showError("Open this page from the AI app's “Connect” button, not directly.");
+  }
+
+  $("code-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    showError("");
+    code = $("code").value.trim();
+    busy(true);
+    try {
+      const d = await call("preview");
+      if (d.already_connected) return goBack(d.redirect_url, "Already connected. Going back to the AI app…");
+      $("client-name").textContent = d.client_name || "AI app";
+      $("client-where").textContent = d.redirect_host ? "Returns to " + d.redirect_host : "";
+      $("step-code").hidden = true; $("step-confirm").hidden = false;
+    } catch (err) { showError(err.message); }
+    finally { busy(false); }
+  });
+
+  for (const [id, action] of [["allow", "approve"], ["deny", "deny"]]) {
+    $(id).addEventListener("click", async () => {
+      showError(""); busy(true);
+      try {
+        const d = await call(action);
+        goBack(d.redirect_url, action === "approve"
+          ? "Connected (read-only for now). Going back to the AI app…"
+          : "Denied. Going back to the AI app…");
+      } catch (err) {
+        showError(err.message + " You may need a new code from the app.");
+        busy(false);
+      }
+    });
+  }
+</script>
+</body>
+</html>
